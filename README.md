@@ -1,11 +1,41 @@
 # Bloody Roar II Recompiled
 
+**macOS Apple Silicon fork of [novapowers0's Bloody Roar II recompilation](https://github.com/novapowers0/BloodyRoar2Recomp).**
+
+[![macOS Apple Silicon release](https://img.shields.io/badge/macOS_Apple_Silicon-v0.7.1--macos.1-0078D6?style=flat-square)](https://github.com/fabzter/BloodyRoar2Recomp/releases/tag/v0.7.1-macos.1)
+[![Upstream project](https://img.shields.io/badge/upstream-novapowers0%2FBloodyRoar2Recomp-informational?style=flat-square)](https://github.com/novapowers0/BloodyRoar2Recomp)
+
+![Bloody Roar II's first-run setup on macOS](docs/screenshots/bloody-roar-ii-macos.png)
+
+## macOS Apple Silicon (this fork)
+
+**Download:** [**v0.7.1-macos.1 — macOS Apple Silicon**](https://github.com/fabzter/BloodyRoar2Recomp/releases/tag/v0.7.1-macos.1) (`br2-0.7.1-macos.1-macos-arm64.zip`)
+
+This fork provides a first-run setup release for macOS on Apple Silicon, for the **USA disc (SCUS-94424) only**. Compatibility with EU (SLES-01722) or Japan/Asia (SLPS-01842) discs is **not established** for this release.
+
+1. **Download the zip** from the release link above.
+2. **Bring your own legally obtained disc image.** No game disc, retail BIOS or generated game code is included; OpenBIOS is included under its license.
+3. **Let the first run generate and build.** The launcher generates the game code and builds the game locally. Setup needs a **working macOS development toolchain** and may download build tools and dependencies.
+4. **Expect a security warning.** The app is **ad-hoc signed and not notarized**, so macOS may show a security warning.
+
+GUI setup and rebuild were tested with a USA disc on Apple Silicon using an existing local toolchain. This is not upstream's ready-built, plug-and-play Windows/Linux zip flow; for Windows or Linux, use [novapowers0's upstream releases](https://github.com/novapowers0/BloodyRoar2Recomp/releases/latest).
+
+---
+
+## Upstream project (Windows + Linux)
+
+The documentation below is preserved from and describes
+[novapowers0's upstream project](https://github.com/novapowers0/BloodyRoar2Recomp),
+including its ready-built Windows and Linux releases. The macOS fork above is a
+separate, USA-only first-run setup release; its verified scope is described in
+the macOS section.
+
 **Native PC port of *Bloody Roar II* for the Sony PlayStation (Windows + Linux).**
 The game's original MIPS machine code is statically recompiled to C and built
 into a standalone executable — this is a real PC port, not an emulator.
 
-[![Release](https://img.shields.io/github/v/release/novapowers0/BloodyRoar2Recomp?sort=semver&style=flat-square&color=orange&label=Release)](https://github.com/novapowers0/BloodyRoar2Recomp/releases/latest)
-[![Platform](https://img.shields.io/badge/Platform-Windows_|_Linux-0078D6?style=flat-square)](https://github.com/novapowers0/BloodyRoar2Recomp/releases/latest)
+[![Upstream release](https://img.shields.io/github/v/release/novapowers0/BloodyRoar2Recomp?sort=semver&style=flat-square&color=orange&label=Release)](https://github.com/novapowers0/BloodyRoar2Recomp/releases/latest)
+[![Upstream platform](https://img.shields.io/badge/Platform-Windows_|_Linux-0078D6?style=flat-square)](https://github.com/novapowers0/BloodyRoar2Recomp/releases/latest)
 [![License](https://img.shields.io/github/license/novapowers0/BloodyRoar2Recomp?style=flat-square)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/novapowers0/BloodyRoar2Recomp?style=flat-square&color=yellow)](https://github.com/novapowers0/BloodyRoar2Recomp)
 [![Built with](https://img.shields.io/badge/built%20with-psxrecomp-8A2BE2?style=flat-square)](https://github.com/novapowers0/psxrecomp)
@@ -21,9 +51,11 @@ into a standalone executable — this is a real PC port, not an emulator.
 
 ---
 
-## How to play
+## How to play (upstream Windows/Linux)
 
-1. **Grab a release** — download the zip for your OS from
+These steps are for novapowers0's upstream Windows and Linux releases. For macOS, use the section above.
+
+1. **Grab an upstream release** — download the zip for your OS from
    [Releases](https://github.com/novapowers0/BloodyRoar2Recomp/releases/latest)
    (Windows `BloodyRoar2-v0.7.1.zip` or the `BloodyRoar2-linux-x64-0.7.1.zip` variant).
 2. **Unzip anywhere** — each zip is self-contained (executable, OpenBIOS,
@@ -35,17 +67,25 @@ into a standalone executable — this is a real PC port, not an emulator.
    (chmod +x first) on Linux. A retail `SCPH-1001.BIN` BIOS next to the
    executable is used if present; otherwise the bundled OpenBIOS is used.
 
-No Python, compiler or setup step is needed to **play** — the recompiled game is
-already compiled inside the executable.
+In the upstream Windows/Linux releases, no Python, compiler or setup step is
+needed to **play** — the recompiled game is already compiled inside the
+executable. (The macOS fork's first-run setup is different; see the macOS
+section above.)
 
-> **One executable, any supported region.** The same binary runs the European,
-> USA and Japan/Asia discs — it detects which one you mounted and runs that
-> region's code. Japan/Asia is included for testing but is **not officially
-> supported** yet (see [Regions](#regions)).
+> **One universal executable on upstream Windows/Linux.** Upstream's binary runs
+> the European, USA and Japan/Asia discs — it detects which one you mounted and
+> runs that region's code. Japan/Asia is included for testing but is **not
+> officially supported** yet (see the Regions section below). The macOS
+> `v0.7.1-macos.1` release is USA-only and does not establish EU or Japan/Asia
+> support on macOS.
 
 ---
 
-## Regions
+## Regions (upstream universal executable)
+
+This section describes the upstream Windows/Linux universal executable. The macOS
+fork's `v0.7.1-macos.1` release is tested only with the USA disc (SCUS-94424);
+EU and Japan/Asia compatibility is **not established** on macOS.
 
 This port ships a single **universal** executable. The recompiled code for every
 region is linked into it under its own symbol namespace; at boot the runtime reads
@@ -133,14 +173,20 @@ framework + mstan methodology + DuckStation ground truth).
 
 ---
 
-## Releases
+## Releases (upstream Windows/Linux)
 
-Every release ships the game as **2 self-contained, ready-to-play zips** — one
-per OS, each carrying every supported region. No setup, compiler or Python is
-needed: the recompiled game code is already compiled inside the executable.
+These are novapowers0's upstream releases. Upstream releases ship the game as
+**2 self-contained, ready-to-play zips** — one per OS, each carrying every
+supported region. No setup, compiler or Python is needed: the recompiled game
+code is already compiled inside the executable.
 
-Just download the zip for your OS, unzip it anywhere, drop your legally owned
-disc image beside it and pick it in the launcher.
+Just download the upstream zip for your OS, unzip it anywhere, drop your legally
+owned disc image beside it and pick it in the launcher.
+
+> **macOS is different:** this fork's
+> [`v0.7.1-macos.1` release](https://github.com/fabzter/BloodyRoar2Recomp/releases/tag/v0.7.1-macos.1)
+> is a USA-only first-run setup that generates and builds the game locally — see
+> the macOS section at the top of this page.
 
 | Zip | OS | Regions | Executable |
 |---|---|---|---|
@@ -165,6 +211,9 @@ publishing.
 ---
 
 ## For developers
+
+The notes below document the upstream project. The macOS fork's release performs
+code generation and the build locally on first run (see the macOS section above).
 
 ### Multi-region build
 
@@ -259,9 +308,11 @@ The `recomp-ui` gitlink is updated to `b688ca79109bc3cc30a6f9de66d81ea70f0acf81`
 
 **The game and its data are NOT distributed.** You must supply the files from
 your **legally obtained** copy of *Bloody Roar II* (the `.bin` / `.cue` disc
-images). This project follows the "copyright-friendly" convention of the
-static-recompilation community (e.g. `mstan`'s recomp projects): the code,
-launcher and tools are distributed; **the game's copyrighted content is not**.
+images). This applies equally to the macOS fork release, which requires your own
+legally obtained USA (SCUS-94424) disc image. This project follows the
+"copyright-friendly" convention of the static-recompilation community (e.g.
+`mstan`'s recomp projects): the code, launcher and tools are distributed;
+**the game's copyrighted content is not**.
 
 - See `baserom.md` for the exact file identity (size and checksums) of both
   regions and how to obtain the dumps.
