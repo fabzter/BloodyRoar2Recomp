@@ -49,6 +49,44 @@ option(BR2_BUILD_UNIVERSAL "Build the combined EU+USA+Japan universal target" OF
 # CODEGEN_SETUP_SOURCES — the wrapper only declares the latter two as
 # multi-value args and would swallow the rest.
 
+set(_BR2_EU_GEN_MARKER
+    "${CMAKE_CURRENT_SOURCE_DIR}/generated/SLES_017.22_dispatch.c")
+set(_BR2_USA_GEN_MARKER
+    "${CMAKE_CURRENT_SOURCE_DIR}/generated/SCUS_944.24_dispatch.c")
+set(_BR2_JAPAN_GEN_MARKER
+    "${CMAKE_CURRENT_SOURCE_DIR}/generated/SLPS_018.42_dispatch.c")
+
+set(_BR2_ANY_ENABLED_GAME_C FALSE)
+if(EXISTS "${_BR2_EU_GEN_MARKER}" OR EXISTS "${_BR2_USA_GEN_MARKER}")
+    set(_BR2_ANY_ENABLED_GAME_C TRUE)
+endif()
+if(BR2_BUILD_JAPAN AND EXISTS "${_BR2_JAPAN_GEN_MARKER}")
+    set(_BR2_ANY_ENABLED_GAME_C TRUE)
+endif()
+
+set(_BR2_REQUIRE_GAME_C FALSE)
+if(PSXRECOMP_REQUIRE_GAME_C OR BPE_REQUIRE_GAME_C)
+    set(_BR2_REQUIRE_GAME_C TRUE)
+endif()
+set(_BR2_FORCE_SETUP_HOST FALSE)
+if(PSXRECOMP_FORCE_SETUP_HOST OR BPE_FORCE_SETUP_HOST)
+    set(_BR2_FORCE_SETUP_HOST TRUE)
+endif()
+
+# psxrecomp_add_game_runtime() enforces PSXRECOMP_REQUIRE_GAME_C per call,
+# while this file configures every region target in one configure pass. A
+# packaged setup flow generates only one region's C and then runs CLI rebuild
+# with REQUIRE_GAME_C=ON, so an ungenerated sibling region's marker would
+# abort configure before the requested region is even built. When game C is
+# required and at least one enabled region is generated, configure only the
+# regions whose marker exists. If none exists, keep the normal calls so the
+# framework still reports its missing-game-C fatal error.
+set(_BR2_SKIP_UNBUILT_REGIONS FALSE)
+if(_BR2_REQUIRE_GAME_C AND NOT _BR2_FORCE_SETUP_HOST
+   AND _BR2_ANY_ENABLED_GAME_C)
+    set(_BR2_SKIP_UNBUILT_REGIONS TRUE)
+endif()
+
 # The universal target owns the canonical `BloodyRoar2_Recompiled` name; when it
 # is enabled the isolated EU target is suffixed `_EU` so two CMake targets never
 # produce the same output file (fatal under Ninja).
@@ -63,61 +101,74 @@ endif()
 # full dataflow coverage instead of the base build's reduced tier. The mod is
 # default-off, so the faithful floor is unchanged; the single target keeps its
 # name (only the PSX_PGXP_VARIANT clone is suffixed).
-psxrecomp_add_game_runtime(psx-runtime
-    PGXP
-    ENABLE_NETPLAY_IF_PRESENT
-    ENABLE_SETUP_WIZARD
-    NETPLAY_LOBBY_URL "ws://netplay.retcomm.net:8765"
-    WINDOW_TITLE "Bloody Roar II Recompiled"
-    EXE_NAME "${_BR2_EU_EXE_NAME}"
-    DEFAULT_GAME_CONFIG_PATH "game.toml"
-    MAX_PLAYERS 2
-    APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/psxrecomp.ico"
-    PRELOADED_MODS_DIR "${_BR2_PRELOADED}"
-    EXTRAS_SOURCES
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/compat/psxrecomp_vulkan_stub_compat.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_widescreen_plugin.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_enhancement_plugin.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_unlock_plugin.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_turbo_plugin.c"
-    GEN_MARKER "generated/SLES_017.22_dispatch.c"
-    GEN_FULL_GLOB "generated/SLES_017.22_full_*.c"
-    CODEGEN_SETUP_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/codegen_setup.c"
-)
+if(NOT _BR2_SKIP_UNBUILT_REGIONS OR EXISTS "${_BR2_EU_GEN_MARKER}")
+    psxrecomp_add_game_runtime(psx-runtime
+        PGXP
+        ENABLE_NETPLAY_IF_PRESENT
+        ENABLE_SETUP_WIZARD
+        NETPLAY_LOBBY_URL "ws://netplay.retcomm.net:8765"
+        WINDOW_TITLE "Bloody Roar II Recompiled"
+        EXE_NAME "${_BR2_EU_EXE_NAME}"
+        DEFAULT_GAME_CONFIG_PATH "game.toml"
+        MAX_PLAYERS 2
+        APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/psxrecomp.ico"
+        PRELOADED_MODS_DIR "${_BR2_PRELOADED}"
+        EXTRAS_SOURCES
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/compat/psxrecomp_vulkan_stub_compat.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_widescreen_plugin.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_enhancement_plugin.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_unlock_plugin.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_turbo_plugin.c"
+        GEN_MARKER "generated/SLES_017.22_dispatch.c"
+        GEN_FULL_GLOB "generated/SLES_017.22_full_*.c"
+        CODEGEN_SETUP_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/codegen_setup.c"
+    )
 
-# Generated game symbols are namespaced per region, so every target owns the
-# unprefixed dispatch interface through the game-backend registry (which also
-# hosts the universal selection logic).
-target_compile_definitions(psx-runtime PRIVATE PSX_GAME_BACKEND_REGISTRY=1)
+    # Generated game symbols are namespaced per region, so every target owns the
+    # unprefixed dispatch interface through the game-backend registry (which also
+    # hosts the universal selection logic).
+    target_compile_definitions(psx-runtime PRIVATE PSX_GAME_BACKEND_REGISTRY=1)
+else()
+    message(STATUS
+        "Bloody Roar II: skipping psx-runtime (generated/SLES_017.22_dispatch.c "
+        "not generated)")
+endif()
 
-psxrecomp_add_game_runtime(psx-runtime-us
-    PGXP
-    ENABLE_NETPLAY_IF_PRESENT
-    ENABLE_SETUP_WIZARD
-    NETPLAY_LOBBY_URL "ws://netplay.retcomm.net:8765"
-    WINDOW_TITLE "Bloody Roar II Recompiled (USA)"
-    EXE_NAME "BloodyRoar2_Recompiled_USA"
-    DEFAULT_GAME_CONFIG_PATH "game_us.toml"
-    MAX_PLAYERS 2
-    APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/psxrecomp.ico"
-    PRELOADED_MODS_DIR "${_BR2_PRELOADED}"
-    EXTRAS_SOURCES
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/compat/psxrecomp_vulkan_stub_compat.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_widescreen_plugin.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_enhancement_plugin.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_unlock_plugin.c"
-        "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_turbo_plugin.c"
-    GEN_MARKER "generated/SCUS_944.24_dispatch.c"
-    GEN_FULL_GLOB "generated/SCUS_944.24_full_*.c"
-    # Region-specific setup config: codegen_setup.c is pinned to game.toml and
-    # generated/SLES_017.22_dispatch.c, so reusing it here forced first-run setup
-    # on a USA-only tree and then rejected the US disc ("wrong dump").
-    CODEGEN_SETUP_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/codegen_setup_us.c"
-)
+if(NOT _BR2_SKIP_UNBUILT_REGIONS OR EXISTS "${_BR2_USA_GEN_MARKER}")
+    psxrecomp_add_game_runtime(psx-runtime-us
+        PGXP
+        ENABLE_NETPLAY_IF_PRESENT
+        ENABLE_SETUP_WIZARD
+        NETPLAY_LOBBY_URL "ws://netplay.retcomm.net:8765"
+        WINDOW_TITLE "Bloody Roar II Recompiled (USA)"
+        EXE_NAME "BloodyRoar2_Recompiled_USA"
+        DEFAULT_GAME_CONFIG_PATH "game_us.toml"
+        MAX_PLAYERS 2
+        APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/psxrecomp.ico"
+        PRELOADED_MODS_DIR "${_BR2_PRELOADED}"
+        EXTRAS_SOURCES
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/compat/psxrecomp_vulkan_stub_compat.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_widescreen_plugin.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_enhancement_plugin.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_unlock_plugin.c"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/mods/br2_turbo_plugin.c"
+        GEN_MARKER "generated/SCUS_944.24_dispatch.c"
+        GEN_FULL_GLOB "generated/SCUS_944.24_full_*.c"
+        # Region-specific setup config: codegen_setup.c is pinned to game.toml and
+        # generated/SLES_017.22_dispatch.c, so reusing it here forced first-run setup
+        # on a USA-only tree and then rejected the US disc ("wrong dump").
+        CODEGEN_SETUP_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/codegen_setup_us.c"
+    )
 
-target_compile_definitions(psx-runtime-us PRIVATE PSX_GAME_BACKEND_REGISTRY=1)
+    target_compile_definitions(psx-runtime-us PRIVATE PSX_GAME_BACKEND_REGISTRY=1)
+else()
+    message(STATUS
+        "Bloody Roar II: skipping psx-runtime-us (generated/SCUS_944.24_dispatch.c "
+        "not generated)")
+endif()
 
-if(BR2_BUILD_JAPAN)
+if(BR2_BUILD_JAPAN AND
+   (NOT _BR2_SKIP_UNBUILT_REGIONS OR EXISTS "${_BR2_JAPAN_GEN_MARKER}"))
     psxrecomp_add_game_runtime(psx-runtime-japan
         PGXP
         ENABLE_NETPLAY_IF_PRESENT
@@ -227,12 +278,15 @@ foreach(_BR2_RUNTIME_CONFIG_INDEX RANGE 0 ${_BR2_RUNTIME_CONFIGS_LAST} 2)
     endif()
 endforeach()
 
-# psx-runtime-japan only exists with -DBR2_BUILD_JAPAN=ON; never reference a
-# target that was not created (add_custom_command(TARGET ...) is fatal).
-set(_BR2_GAME_OPTIONS_TARGETS psx-runtime psx-runtime-us)
-if(BR2_BUILD_JAPAN)
-    list(APPEND _BR2_GAME_OPTIONS_TARGETS psx-runtime-japan)
-endif()
+# Regional targets can be skipped when their generated C is absent; never
+# reference a target that was not created (add_custom_command(TARGET ...) is
+# fatal).
+set(_BR2_GAME_OPTIONS_TARGETS)
+foreach(_BR2_GAME_OPTIONS_CANDIDATE psx-runtime psx-runtime-us psx-runtime-japan)
+    if(TARGET ${_BR2_GAME_OPTIONS_CANDIDATE})
+        list(APPEND _BR2_GAME_OPTIONS_TARGETS ${_BR2_GAME_OPTIONS_CANDIDATE})
+    endif()
+endforeach()
 foreach(_PSX_RUNTIME_TARGET ${_BR2_GAME_OPTIONS_TARGETS})
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/game_options.toml")
         add_custom_command(TARGET ${_PSX_RUNTIME_TARGET} POST_BUILD
@@ -244,7 +298,7 @@ foreach(_PSX_RUNTIME_TARGET ${_BR2_GAME_OPTIONS_TARGETS})
     endif()
 endforeach()
 
-if(BR2_BUILD_JAPAN)
+if(TARGET psx-runtime-japan)
     foreach(_PSX_RUNTIME_CONFIG game_japan.toml game_options.toml)
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_PSX_RUNTIME_CONFIG}")
             add_custom_command(TARGET psx-runtime-japan POST_BUILD

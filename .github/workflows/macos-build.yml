@@ -36,11 +36,12 @@ permissions:
 
 env:
   CMAKE_BUILD_TYPE: Release
+  MACOSX_DEPLOYMENT_TARGET: "12.0"
 
 jobs:
   build:
     name: macos-arm64
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - name: Checkout (submodules are the framework pin)
         uses: actions/checkout@v4
@@ -48,40 +49,42 @@ jobs:
           submodules: recursive
           fetch-depth: 1
 
+      - name: Set up Python (TOML support for release mod filtering)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Resolve version
         id: version
         shell: bash
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          RAW="${{ github.event.inputs.version }}"
-          if [[ -z "${RAW}" ]]; then
-            RAW="$(tr -d '[:space:]' <VERSION)"
-          fi
-          VER="${RAW#v}"
-          if [[ ! "${VER}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9.+-]*)?$ ]]; then
-            echo "::error::invalid version '${RAW}' (want X.Y.Z or vX.Y.Z)"
-            exit 1
-          fi
-          printf '%s\n' "${VER}" >VERSION
-          echo "version=${VER}" >>"$GITHUB_OUTPUT"
-          echo "RELEASE_VERSION=${VER}" >>"$GITHUB_ENV"
+          RAW="${REQUESTED_VERSION:-$(cat VERSION)}"
+          VER="$(bash scripts/package_macos_setup_release.sh --normalize-version "${RAW}")"
+          printf '%s\n' "${VER}" > VERSION
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "RELEASE_VERSION=${VER}" >> "$GITHUB_ENV"
           echo "Using version ${VER}"
 
       - name: Record framework revisions
         shell: bash
         run: bash psxrecomp/tools/ci/record_pins.sh
 
-      - name: Setup host mode (no game C / BIOS backends in CI)
-        shell: bash
-        run: bash psxrecomp/tools/ci/clear_generated.sh
-
-      - name: Install dependencies
+      - name: Apply macOS setup-host overlay to disposable checkout
         shell: bash
         run: |
           set -euo pipefail
-          # cmake and ninja are preinstalled on the macOS runner image; brew is
-          # a no-op then and a repair otherwise.
-          brew install cmake ninja
+          # Must happen before configure/compile; package this same source.
+          sh scripts/macos/apply-setup-host-overlay.sh psxrecomp
+          test ! -e generated
+          test ! -e psxrecomp/generated
+
+      - name: Check build tools
+        shell: bash
+        run: |
+          set -euo pipefail
           cmake --version | head -n1
           ninja --version
           python3 --version
@@ -89,7 +92,7 @@ jobs:
       - name: Build recompiler tools (emitters)
         uses: ./psxrecomp/.github/actions/build-emitters
 
-      - name: Configure & build setup host
+      - name: Configure & build USA setup host (SCUS-94424)
         shell: bash
         run: |
           set -euo pipefail
@@ -98,6 +101,12 @@ jobs:
             -DPSXRECOMP_FORCE_SETUP_HOST=ON \
             -DPSXRECOMP_ALLOW_NO_BIOS=ON \
             -DPSX_SETUP_WIZARD=ON \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
+            -DPSX_STATIC_RUNTIME=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_Freetype=ON \
+            -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON \
             -DPSX_GAME_VERSION="${RELEASE_VERSION}" \
             -DCMAKE_DISABLE_FIND_PACKAGE_SDL3=ON \
             -DPSX_SDL3_FETCH=ON \
@@ -106,7 +115,7 @@ jobs:
             echo "::error::CMake did not select the SDL3 backend (see configure log)"
             exit 1
           fi
-          cmake --build build-ci --target psx-runtime -j"$(sysctl -n hw.ncpu)"
+          cmake --build build-ci --target psx-runtime-us -j"$(sysctl -n hw.ncpu)"
 
       - name: Verify version pin
         shell: bash
@@ -129,48 +138,34 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The setup host has no game C and no disc: a headless launch must
-          # exit cleanly after asking for the disc, not crash or hang.
+          # A BIOS-free setup host exits 1 with this explicit notice. A game
+          # build, crash, timeout, or unrelated missing dependency is not a pass.
           OUT="$(mktemp)"
           trap 'rm -f "${OUT}"' EXIT
+          set +e
           perl -e 'alarm 120; exec @ARGV' \
-            ./build-ci/BloodyRoar2_Recompiled --headless >"${OUT}" 2>&1 || true
-          sed -n '1,20p' "${OUT}"
-          if ! grep -q 'game disc image needed' "${OUT}"; then
-            echo "::error::headless setup host did not reach the disc prompt"
+            ./build-ci/BloodyRoar2_Recompiled_USA --headless >"${OUT}" 2>&1
+          STATUS=$?
+          set -e
+          sed -n '1,30p' "${OUT}"
+          if [[ "${STATUS}" -ne 1 ]] ||
+             ! grep -Fq 'This executable is the first-run setup host' "${OUT}"; then
+            echo "::error::expected the BIOS-free setup-host notice and exit 1; got exit ${STATUS}"
             exit 1
           fi
 
-      - name: Package setup zip (macos-arm64)
+      - name: Test release packager on disposable fixtures
         shell: bash
-        run: |
-          set -euo pipefail
-          chmod +x scripts/package_setup_release.sh
-          export RELEASE_VERSION
-          scripts/package_setup_release.sh build-ci macos-arm64 build-recompiler
-          ls -la dist/
+        run: PYTHONDONTWRITEBYTECODE=1 python3 tests/release/test_macos_setup_release.py -v
 
-      - name: Verify setup package contents
+      - name: Package validated setup app ZIP (macos-arm64)
         shell: bash
         run: |
           set -euo pipefail
-          ZIP="$(find dist -maxdepth 1 -type f -name 'br2-*-macos-arm64.zip' -print -quit)"
-          test -n "${ZIP}" || { echo "::error::setup zip was not produced"; exit 1; }
-          CONTENTS="$(mktemp)"
-          trap 'rm -f "${CONTENTS}"' EXIT
-          unzip -Z1 "${ZIP}" >"${CONTENTS}"
-          require_entry() {
-            if ! grep -qE "$1" "${CONTENTS}"; then
-              echo "::error::setup ZIP is missing required entry: $2"
-              exit 1
-            fi
-          }
-          require_entry '(^|/)BloodyRoar2_Recompiled$' 'BloodyRoar2_Recompiled'
-          require_entry '(^|/)assets/psxrecomp\.ico$' 'assets/psxrecomp.ico'
-          require_entry '(^|/)CMakeLists\.txt$' 'CMakeLists.txt'
-          require_entry '(^|/)psxrecomp/' 'psxrecomp/'
-          require_entry '(^|/)recomp-ui/' 'recomp-ui/'
-          echo "setup package contents verified: ${ZIP}"
+          # The packager validates host, SDK, licenses, OpenBIOS, source and
+          # unexpected binaries, then atomically writes a new ZIP or refuses.
+          bash scripts/package_macos_setup_release.sh build-ci build-recompiler dist
+          test -f "dist/br2-${RELEASE_VERSION}-macos-arm64.zip"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

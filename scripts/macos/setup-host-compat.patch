@@ -1,0 +1,227 @@
+diff --git a/host/psxrecomp_codegen_host.c b/host/psxrecomp_codegen_host.c
+--- a/host/psxrecomp_codegen_host.c
++++ b/host/psxrecomp_codegen_host.c
+@@ -14,6 +14,9 @@
+ #  include <dirent.h>
+ #  include <errno.h>
+ #  include <fcntl.h>
++#  if defined(__APPLE__)
++#    include <mach-o/dyld.h>
++#  endif
+ #  include <spawn.h>
+ #  include <strings.h>
+ #  include <sys/stat.h>
+@@ -30,6 +33,9 @@
+ static void heal_broken_toolchain_pointers(void);
+ static void clear_project_toolchain_stamp(void);
+ static int host_paths_same_file(const char* a, const char* b);
++#if defined(__APPLE__)
++static int host_self_exe_path(char* out, size_t cap);
++#endif
+ static void prune_old_toolchain_tags(const char* keep_pack);
+ #if defined(_WIN32)
+ static int junction_dir(const char* link_path, const char* target_path);
+@@ -946,21 +952,25 @@
+ 
+ /* Directory containing this process's executable (not cwd). Dolphin / .desktop
+  * launches leave cwd as $HOME — VIDEO/PGO/setup must still find the zip tree.
+- * Linux: $APPIMAGE parent, else /proc/self/exe. Windows: GetModuleFileName. */
++ * Linux: $APPIMAGE parent, else /proc/self/exe. Windows: GetModuleFileName.
++ * macOS: dyld's executable path, also used for setup-host forwarding. */
+ static int resolve_host_exe_dir(char* out, size_t cap) {
+     char exe[1100];
+     if (!out || cap < 2)
+         return 0;
+     out[0] = '\0';
+     exe[0] = '\0';
+ 
+ #if defined(_WIN32)
+     {
+         DWORD n = GetModuleFileNameA(NULL, exe, (DWORD)sizeof(exe));
+         if (n == 0 || n >= (DWORD)sizeof(exe))
+             return 0;
+     }
++#elif defined(__APPLE__)
++    if (!host_self_exe_path(exe, sizeof(exe)))
++        return 0;
+ #else
+     {
+         const char* appimg = getenv("APPIMAGE");
+         if (appimg && appimg[0] && path_is_file(appimg)) {
+@@ -1047,6 +1057,15 @@
+         return 1;
+     }
+ 
++#if defined(__APPLE__)
++    /* Finder/Quiver can start us anywhere, possibly in another project's cwd. */
++    char exe_dir[1024];
++    if (resolve_host_exe_dir(exe_dir, sizeof(exe_dir)) &&
++        (walk_up_for_project_root(exe_dir, out, cap) ||
++         try_retcomm_src_current(exe_dir, out, cap)))
++        return 1;
++#endif
++
+     /* 1) cwd (terminal launches from the unzip / repo root). */
+     char start[1024];
+ #if defined(_WIN32)
+@@ -1061,15 +1080,17 @@
+     if (start[0] && try_retcomm_src_current(start, out, cap))
+         return 1;
+ 
++#if !defined(__APPLE__)
+     /* 2) exe dir (GUI double-click: cwd is often $HOME / Desktop). */
+     char exe_dir[1024];
+     if (resolve_host_exe_dir(exe_dir, sizeof(exe_dir)) &&
+         walk_up_for_project_root(exe_dir, out, cap))
+         return 1;
+     if (resolve_host_exe_dir(exe_dir, sizeof(exe_dir)) &&
+         try_retcomm_src_current(exe_dir, out, cap))
+         return 1;
++#endif
+ 
+     return 0;
+ }
+ 
+@@ -2960,23 +2981,108 @@
+ 
++#if defined(__APPLE__)
++/* Keep probe output out of the wizard's CLI protocol parser, and pass paths
++ * as argv entries rather than shell syntax. */
++static int run_macos_probe(char* const args[]) {
++    posix_spawn_file_actions_t actions;
++    if (posix_spawn_file_actions_init(&actions) != 0)
++        return 0;
++    pid_t pid;
++    int rc = posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO,
++                                            "/dev/null", O_WRONLY, 0);
++    if (rc == 0)
++        rc = posix_spawn_file_actions_adddup2(&actions, STDOUT_FILENO, STDERR_FILENO);
++    if (rc == 0)
++        rc = posix_spawn(&pid, args[0], &actions, NULL, args, environ);
++    posix_spawn_file_actions_destroy(&actions);
++    if (rc != 0)
++        return 0;
++    int status;
++    pid_t waited;
++    do {
++        waited = waitpid(pid, &status, 0);
++    } while (waited < 0 && errno == EINTR);
++    return waited == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
++}
++#endif
++
+ /* True when cmake_path exists and ``cmake --version`` succeeds. */
+ static int cmake_path_runs(const char* cmake_path) {
+-    char cmd[1600];
+     if (!cmake_path || !cmake_path[0] || !path_is_file(cmake_path))
+         return 0;
++#if defined(__APPLE__)
++    char* args[] = {(char*)cmake_path, "--version", NULL};
++    return run_macos_probe(args);
++#else
++    char cmd[1600];
+ #if defined(_WIN32)
+     /* CreateProcess does not honor >NUL — use cmd /C. Nested quotes are the
+      * documented form for a quoted exe path under cmd /C. */
+     snprintf(cmd, sizeof(cmd), "cmd.exe /C \"\"%s\" --version >NUL 2>&1\"",
+              cmake_path);
+ #else
+     snprintf(cmd, sizeof(cmd), "\"%s\" --version >/dev/null 2>&1", cmake_path);
+ #endif
+     return run_cmd_exit_zero(cmd);
++#endif
+ }
+ 
+ /* True when pack bin/ can compile+link a tiny C program (catches broken
+  * ld.lld / missing libicuuc.so.* etc. that cmake --version still passes). */
+ static int toolchain_bin_compiler_works(const char* bin) {
++#if defined(__APPLE__)
++    char clang[1200], lld[1200], linker_opt[sizeof(lld) + sizeof("--ld-path=")];
++    char tmp[] = "/tmp/psxrecomp-tc-probe-XXXXXX";
++    char src[sizeof(tmp) + sizeof("/probe.c")], exe[sizeof(tmp) + sizeof("/probe")];
++    struct stat entry;
++    int ok = 0;
++
++    if (!bin || !bin[0])
++        return 0;
++    char* absolute_bin = realpath(bin, NULL);
++    if (!absolute_bin)
++        return 0;
++    int joined = join_path(clang, sizeof(clang), absolute_bin, "clang") &&
++                 join_path(lld, sizeof(lld), absolute_bin, "ld.lld");
++    free(absolute_bin);
++    if (!joined)
++        return 0;
++
++    /* The official macOS pack ships neither binary and uses Apple's clang
++     * and system linker. Do not fall back if a bundled tool is broken: lstat
++     * distinguishes a missing directory entry from a dangling symlink. */
++    int missing_clang = lstat(clang, &entry) != 0 && errno == ENOENT;
++    int missing_lld = lstat(lld, &entry) != 0 && errno == ENOENT;
++    int system_clang = missing_clang && missing_lld;
++    if (system_clang) {
++        snprintf(clang, sizeof(clang), "%s", "/usr/bin/clang");
++    } else if (!path_is_file(clang) || !path_is_file(lld) || access(lld, X_OK) != 0) {
++        return 0;
++    }
++    if (!cmake_path_runs(clang) || !mkdtemp(tmp))
++        return 0;
++
++    snprintf(src, sizeof(src), "%s/probe.c", tmp);
++    snprintf(exe, sizeof(exe), "%s/probe", tmp);
++    FILE* f = fopen(src, "wb");
++    if (f) {
++        int wrote = fputs("int main(void){return 0;}\n", f) != EOF;
++        if (fclose(f) == 0 && wrote) {
++            char* args[] = {clang, src, "-o", exe, NULL, NULL};
++            char* launch[] = {exe, NULL};
++            if (!system_clang) {
++                /* Use this pack's linker, not one found elsewhere on PATH. */
++                snprintf(linker_opt, sizeof(linker_opt), "--ld-path=%s", lld);
++                args[4] = linker_opt;
++            }
++            ok = run_macos_probe(args) && path_is_file(exe) &&
++                 access(exe, X_OK) == 0 && run_macos_probe(launch);
++        }
++    }
++    unlink(src);
++    unlink(exe);
++    rmdir(tmp);
++    return ok;
++#else
+     char clang[1200], lld[1200], src[1400], exe[1400], cmd[4096];
+     FILE* f;
+     int ok;
+@@ -3044,6 +3150,7 @@
+     unlink(exe);
+ #endif
+     return ok;
++#endif
+ }
+ 
+ static int toolchain_bin_is_healthy(const char* bin) {
+@@ -4158,6 +4265,24 @@
+         DWORD n = GetModuleFileNameA(NULL, out, (DWORD)cap);
+         return n > 0 && n < (DWORD)cap;
+     }
++#elif defined(__APPLE__)
++    {
++        char dummy;
++        uint32_t needed = 0;
++        if (_NSGetExecutablePath(&dummy, &needed) != -1 || needed == 0)
++            return 0;
++        char* path = malloc(needed);
++        if (!path)
++            return 0;
++        char* resolved = _NSGetExecutablePath(path, &needed) == 0
++                             ? realpath(path, NULL) : NULL;
++        free(path);
++        int fits = resolved && strlen(resolved) < cap;
++        if (fits)
++            memcpy(out, resolved, strlen(resolved) + 1);
++        free(resolved);
++        return fits;
++    }
+ #else
+     {
+         const char* appimg = getenv("APPIMAGE");
