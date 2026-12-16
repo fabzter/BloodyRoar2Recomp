@@ -81,8 +81,10 @@ screen_w_imms = ["0x200"]
 screen_h_imms = ["0x1E0"]
 
 [controller]
-default_mode = "digital"
-lock_mode = true
+# A digital SCPH-1080 cannot answer the DualShock rumble handshake.
+default_mode = "analog"
+lock_mode = false
+multitap_analog = false
 
 # Online mount gate: digests + track count + optional TOC fingerprint
 # (see docs/NETPLAY.md).

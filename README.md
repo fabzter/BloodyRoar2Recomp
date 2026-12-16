@@ -13,6 +13,32 @@
 
 This fork provides a first-run setup release for macOS on Apple Silicon, for the **USA disc (SCUS-94424) only**. Compatibility with EU (SLES-01722) or Japan/Asia (SLPS-01842) discs is **not established** for this release.
 
+### Highlights
+
+- **Play on Apple Silicon:** a native macOS build and a graphical first-run setup, built on [novapowers0's recompilation](https://github.com/novapowers0/BloodyRoar2Recomp) and its launcher.
+- **Bring your own USA disc:** the setup generates the game locally, with OpenBIOS included; no retail BIOS is required.
+- **More than a straight port:** the upstream project includes a launcher with a curated mod catalog, including widescreen, faster loading, turbo and unlock options. See the [upstream feature documentation](#mods) below; individual features have not all been independently verified in the macOS release.
+- **Controller rumble work on master:** see [Rumble work](#rumble-work) below for the macOS Bluetooth DualShock 4-compatible fixes, which are in the source branch but not the already-published download.
+
+### Rumble work
+
+We also developed and tested fixes for **DualShock 4-compatible Bluetooth controller rumble on macOS**. The work enables the emulated DualShock mode, fixes effects that were too brief to feel, and moves Bluetooth writes off the game thread to avoid frame-rate drops. It was tested with a DS4-compatible controller on Apple Silicon; other controllers and configurations may behave differently.
+
+**These fixes are included on `master`**, together with the macOS build and USA setup tools. They are **not in the already-published `v0.7.1-macos.1` download**. The original [game-side](https://github.com/novapowers0/BloodyRoar2Recomp/pull/12) and [framework-side](https://github.com/novapowers0/psxrecomp/pull/3) proposals remain available for upstream review.
+
+### Build from source on macOS
+
+`master` is the unified development branch for the macOS build, setup host, and rumble work. To build the setup host from a clone:
+
+```sh
+git submodule update --init --recursive
+scripts/build_macos.sh --usa   # USA (SCUS-94424); use --eu for the EU target
+```
+
+You need Xcode Command Line Tools, CMake, Ninja, and Python 3. CMake fetches the pinned, checksum-verified SDL3 source; the script applies the pinned macOS overlay to `psxrecomp` and builds the launcher and first-run wizard. The bundled OpenBIOS and game code are built locally on your Mac from the included OpenBIOS sources and your own disc; no retail BIOS is required.
+
+### Getting started with the published release
+
 1. **Download the zip** from the release link above.
 2. **Bring your own legally obtained disc image.** No game disc, retail BIOS or generated game code is included; OpenBIOS is included under its license.
 3. **Let the first run generate and build.** The launcher generates the game code and builds the game locally. Setup needs a **working macOS development toolchain** and may download build tools and dependencies.

@@ -18,6 +18,10 @@ if [[ -z "${BUILD_DIR}" || -z "${ARTIFACT_TAG}" ]]; then
   exit 2
 fi
 
+if [[ "${ARTIFACT_TAG}" == "macos-arm64" ]]; then
+  exec bash "${ROOT}/scripts/package_macos_setup_release.sh" "${BUILD_DIR}" "${RECOMPILER_BUILD}"
+fi
+
 PACKAGER="${ROOT}/psxrecomp/tools/package_setup_host.sh"
 if [[ ! -f "${PACKAGER}" ]]; then
   echo "error: missing ${PACKAGER} (psxrecomp submodule)" >&2
@@ -53,6 +57,7 @@ exec bash "${PACKAGER}" \
   --project-file VERSION \
   --project-file codegen_setup.c \
   --project-file codegen_setup.h \
+  --project-file codegen_setup_us.c \
   --project-file codegen_setup_japan.c \
   --project-file game_japan.toml \
   --project-file catalog_identity_japan.json \
